@@ -11,12 +11,12 @@ const {
   generateURLBasedOnDOI,
   getDocmapIdentifier,
   getDocmapStepIds,
-  getDOIfromFirstStepInputs,
   getDOIfromStepInputs,
   getStepByKey,
   getSubmissionFormTitleType,
   shouldCreateManuscript,
   shouldExtractReviewsAndDecision,
+  getDOIsFromDocmap,
 } = require('./helpers')
 
 const createManuscript = (
@@ -65,6 +65,10 @@ const extractReviewsAndDecision = async (
               logger,
             )
 
+            const parsedReviewContent = reviewComment
+              .replace(/\n\n/g, '<p></p>')
+              .replace(/<p>/g, '<p class="paragraph">')
+
             const findRelevantManuscript = manuscriptsFromDocmap.find(
               manuscript =>
                 manuscript.createdOnStepId === currentStep['previous-step'],
@@ -79,7 +83,7 @@ const extractReviewsAndDecision = async (
 
             findRelevantManuscript.reviews.push({
               jsonData: {
-                comment: reviewComment,
+                comment: parsedReviewContent,
               },
               isDecision: output.type === OUTPUT_TYPE_EVALUATION_SUMMARY,
             })
@@ -175,8 +179,11 @@ const generateCrossrefDictionary = async (docmaps, logger) => {
   const filterArguments = []
 
   docmaps.forEach(docmap => {
-    const DOI = getDOIfromFirstStepInputs(docmap, logger)
-    filterArguments.push(`doi:${DOI}`)
+    const dois = getDOIsFromDocmap(docmap, logger)
+
+    dois.forEach(doi => {
+      filterArguments.push(`doi:${doi}`)
+    })
   })
 
   const chunks = chunk(filterArguments, 100)
@@ -240,6 +247,7 @@ const processDocmaps = async (
 
   const crossRefDictionary = await generateCrossrefDictionary(
     docmapsCleanFromDraftsAndAlreadyImported,
+    logger,
   )
 
   return Promise.all(

@@ -1,12 +1,12 @@
 const Ajv = require('ajv')
 const addFormats = require('ajv-formats')
+const uniq = require('lodash/uniq')
 
 const {
   statuses: {
-    ASSERTION_STATUS_UNDER_REVIEW,
-    ASSERTION_STATUS_PEER_REVIEWED,
-    ASSERTION_STATUS_REVISED,
     OUTPUT_TYPE_PREPRINT,
+    OUTPUT_TYPE_EVALUATION_SUMMARY,
+    OUTPUT_TYPE_REVIEW_ARTICLE,
   },
   labels: { PLUGIN_TAG },
 } = require('./constants')
@@ -30,12 +30,12 @@ const getFirstStepKey = docmap => docmap['first-step']
 const getStepByKey = (docmap, stepKey) => docmap.steps[stepKey]
 const getDocmapStepIds = docmap => Object.keys(docmap.steps)
 
-const getStepAssertions = (docmap, stepKey) => docmap.steps[stepKey].assertions
-
+// eslint-disable-next-line no-unused-vars
 const getStepAssertionByStatus = (assertions, status) =>
   assertions.find(assertion => assertion.status === status)
 
-const getStepActions = (docmap, stepKey) => docmap.steps[stepKey].actions
+const getHappenedStepAssertions = assertions =>
+  assertions.find(assertion => assertion.happened)
 
 const getStepActionOutputByType = (action, outputType) =>
   action.outputs.find(output => output.type === outputType)
@@ -82,6 +82,19 @@ const getDOIfromStepInputs = (step, logger) => {
   return input.doi
 }
 
+const getDOIsFromDocmap = (docmap, logger) => {
+  const steps = Object.values(docmap.steps)
+  const dois = []
+
+  steps.forEach(({ inputs }) => {
+    const input = inputs.find(i => i.type === OUTPUT_TYPE_PREPRINT)
+
+    dois.push(input?.doi || null)
+  })
+
+  return uniq(dois.filter(Boolean))
+}
+
 const getDocmapIdentifier = step => {
   let foundIdentifier
   const { actions } = step
@@ -103,21 +116,35 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
   const result = []
 
   const filtered = docmaps.filter(docmap => {
-    const firstStepKey = getFirstStepKey(docmap)
-    const assertions = getStepAssertions(docmap, firstStepKey)
-    const actions = getStepActions(docmap, firstStepKey)
+    // loop through all steps
+    const steps = Object.values(docmap.steps)
 
-    const hasUnderReviewAssertion = !!getStepAssertionByStatus(
-      assertions,
-      ASSERTION_STATUS_UNDER_REVIEW,
-    )
+    let docmapHasPreprint = false
+    let docmapHasBeenReviewed = false
 
-    const hasActionOutputPreprint = hasActionOutput(
-      actions,
-      OUTPUT_TYPE_PREPRINT,
-    )
+    steps.forEach(step => {
+      const hasStepHappened = getHappenedStepAssertions(step.assertions)
 
-    return hasUnderReviewAssertion && hasActionOutputPreprint
+      if (!hasStepHappened) return
+
+      if (hasActionOutput(step.actions, OUTPUT_TYPE_PREPRINT)) {
+        docmapHasPreprint = true
+      }
+
+      const hasValidOutput =
+        hasActionOutput(step.actions, OUTPUT_TYPE_REVIEW_ARTICLE) ||
+        hasActionOutput(step.actions, OUTPUT_TYPE_EVALUATION_SUMMARY)
+
+      if (hasValidOutput) {
+        docmapHasBeenReviewed = true
+      }
+    })
+
+    if (docmapHasPreprint && !docmapHasBeenReviewed) {
+      return false
+    }
+
+    return docmapHasPreprint
   })
 
   await Promise.all(
@@ -141,31 +168,19 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
 const generateURLBasedOnDOI = DOI => `https://doi.org/${DOI}`
 
 const shouldCreateManuscript = async step => {
-  const { assertions, actions } = step
+  const { assertions } = step
 
-  const stepAssertions = getStepAssertionByStatus(
-    assertions,
-    ASSERTION_STATUS_UNDER_REVIEW,
-  )
+  const hasHappenedAssertion = !!getHappenedStepAssertions(assertions)
 
-  const hasActionOutputPreprint = hasActionOutput(actions, OUTPUT_TYPE_PREPRINT)
-  return stepAssertions && hasActionOutputPreprint
+  return hasHappenedAssertion
 }
 
 const shouldExtractReviewsAndDecision = async step => {
   const { assertions } = step
 
-  const peerReviewedAssertion = getStepAssertionByStatus(
-    assertions,
-    ASSERTION_STATUS_PEER_REVIEWED,
-  )
+  const hasHappenedAssertion = !!getHappenedStepAssertions(assertions)
 
-  const revisedAssertion = getStepAssertionByStatus(
-    assertions,
-    ASSERTION_STATUS_REVISED,
-  )
-
-  return peerReviewedAssertion || revisedAssertion
+  return hasHappenedAssertion
 }
 
 const getSubmissionFormTitleType = async submissionFormChildren => {
@@ -183,6 +198,7 @@ module.exports = {
   getDocmapStepIds,
   getDOIfromFirstStepInputs,
   getDOIfromStepInputs,
+  getDOIsFromDocmap,
   getStepByKey,
   getSubmissionFormTitleType,
   shouldCreateManuscript,
