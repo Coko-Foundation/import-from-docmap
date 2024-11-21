@@ -4,6 +4,9 @@ const uniq = require('lodash/uniq')
 
 const {
   statuses: {
+    ASSERTION_STATUS_UNDER_REVIEW,
+    ASSERTION_STATUS_PEER_REVIEWED,
+    ASSERTION_STATUS_REVISED,
     OUTPUT_TYPE_PREPRINT,
     OUTPUT_TYPE_EVALUATION_SUMMARY,
     OUTPUT_TYPE_REVIEW_ARTICLE,
@@ -168,11 +171,18 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
 const generateURLBasedOnDOI = DOI => `https://doi.org/${DOI}`
 
 const shouldCreateManuscript = async step => {
-  const { assertions } = step
+  const { assertions, actions } = step
 
   const hasHappenedAssertion = !!getHappenedStepAssertions(assertions)
 
-  return hasHappenedAssertion
+  const stepAssertions = getStepAssertionByStatus(
+    assertions,
+    ASSERTION_STATUS_UNDER_REVIEW,
+  )
+
+  const hasActionOutputPreprint = hasActionOutput(actions, OUTPUT_TYPE_PREPRINT)
+
+  return hasHappenedAssertion && stepAssertions && hasActionOutputPreprint
 }
 
 const shouldExtractReviewsAndDecision = async step => {
@@ -180,7 +190,17 @@ const shouldExtractReviewsAndDecision = async step => {
 
   const hasHappenedAssertion = !!getHappenedStepAssertions(assertions)
 
-  return hasHappenedAssertion
+  const peerReviewedAssertion = getStepAssertionByStatus(
+    assertions,
+    ASSERTION_STATUS_PEER_REVIEWED,
+  )
+
+  const revisedAssertion = getStepAssertionByStatus(
+    assertions,
+    ASSERTION_STATUS_REVISED,
+  )
+
+  return hasHappenedAssertion && (peerReviewedAssertion || revisedAssertion)
 }
 
 const getSubmissionFormTitleType = async submissionFormChildren => {
