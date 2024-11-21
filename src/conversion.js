@@ -235,6 +235,7 @@ const processDocmaps = async (
   manuscriptBlueprint,
   hasManuscriptWithDoi,
   logger,
+  options = {},
 ) => {
   // TODO: If title is TextField type, strip the HTML tags (WHY??)
   logger.info(
@@ -252,6 +253,7 @@ const processDocmaps = async (
   const docmapsCleanFromDraftsAndAlreadyImported = await docmapsCleaner(
     docmaps,
     hasManuscriptWithDoi,
+    options,
   )
 
   logger.info(

@@ -112,10 +112,11 @@ const getDocmapIdentifier = step => {
       foundIdentifier = preprintOutputAction.identifier
     }
   })
+
   return foundIdentifier
 }
 
-const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
+const docmapsCleaner = async (docmaps, hasManuscriptWithDoi, options = {}) => {
   const result = []
 
   const filtered = docmaps.filter(docmap => {
@@ -157,7 +158,9 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
       const manuscriptWithDOIExists = await hasManuscriptWithDoi(
         generateURLBasedOnDOI(DOI),
         true,
+        options,
       ) // TODO: check why the second argument
+      // see: https://gitlab.coko.foundation/kotahi/kotahi/-/blob/main/packages/server/server/plugins/broker.js#L117
 
       if (!manuscriptWithDOIExists) {
         result.push(item)
