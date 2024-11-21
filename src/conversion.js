@@ -19,6 +19,11 @@ const {
   getDOIsFromDocmap,
 } = require('./helpers')
 
+const sleep = delay =>
+  new Promise(resolve => {
+    setTimeout(resolve, delay)
+  })
+
 const createManuscript = (
   identifier,
   DOI,
@@ -187,9 +192,17 @@ const generateCrossrefDictionary = async (docmaps, logger) => {
   })
 
   const chunks = chunk(filterArguments, 100)
+  const delayInterval = 1500
 
   await Promise.all(
-    chunks.map(async partition => {
+    chunks.map(async (partition, partitionIndex) => {
+      await sleep(delayInterval * partitionIndex)
+
+      logger.info(
+        `${PLUGIN_TAG} fetching chunk ${partitionIndex + 1}/${
+          chunks.length
+        } of Crossref data...`,
+      )
       let filterValues = ''
 
       partition.forEach(item => {
