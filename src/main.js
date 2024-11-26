@@ -7,25 +7,34 @@ const {
 } = require('./constants')
 
 const doImport =
-  (getStubManuscriptObject, hasManuscriptWithDoi, getSubmissionForm, logger) =>
+  (
+    getStubManuscriptObject,
+    hasManuscriptWithDoi,
+    getSubmissionForm,
+    useTransaction,
+    logger,
+  ) =>
   async () => {
-    logger.info(`${PLUGIN_TAG} retrieving data from Data Hub`)
-    const retrievedDocMaps = await getDocMapsFromDataHub(logger)
+    return useTransaction(async trx => {
+      logger.info(`${PLUGIN_TAG} retrieving data from Data Hub`)
+      const retrievedDocMaps = await getDocMapsFromDataHub(logger)
 
-    logger.info(`${PLUGIN_TAG} gathering configured submission form info`)
-    const submissionForm = await getSubmissionForm()
+      logger.info(`${PLUGIN_TAG} gathering configured submission form info`)
+      const submissionForm = await getSubmissionForm({ trx })
 
-    logger.info(`${PLUGIN_TAG} getting manuscript's blueprint`)
-    const manuscriptBlueprint = await getStubManuscriptObject()
+      logger.info(`${PLUGIN_TAG} getting manuscript's blueprint`)
+      const manuscriptBlueprint = await getStubManuscriptObject({ trx })
 
-    logger.info(`${PLUGIN_TAG} start processing docmaps`)
-    return processDocmaps(
-      retrievedDocMaps,
-      submissionForm,
-      manuscriptBlueprint,
-      hasManuscriptWithDoi,
-      logger,
-    )
+      logger.info(`${PLUGIN_TAG} start processing docmaps`)
+      return processDocmaps(
+        retrievedDocMaps,
+        submissionForm,
+        manuscriptBlueprint,
+        hasManuscriptWithDoi,
+        logger,
+        { trx },
+      )
+    })
   }
 
 module.exports = doImport

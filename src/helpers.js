@@ -4,6 +4,9 @@ const uniq = require('lodash/uniq')
 
 const {
   statuses: {
+    ASSERTION_STATUS_UNDER_REVIEW,
+    ASSERTION_STATUS_PEER_REVIEWED,
+    ASSERTION_STATUS_REVISED,
     OUTPUT_TYPE_PREPRINT,
     OUTPUT_TYPE_EVALUATION_SUMMARY,
     OUTPUT_TYPE_REVIEW_ARTICLE,
@@ -109,10 +112,11 @@ const getDocmapIdentifier = step => {
       foundIdentifier = preprintOutputAction.identifier
     }
   })
+
   return foundIdentifier
 }
 
-const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
+const docmapsCleaner = async (docmaps, hasManuscriptWithDoi, options = {}) => {
   const result = []
 
   const filtered = docmaps.filter(docmap => {
@@ -154,7 +158,9 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
       const manuscriptWithDOIExists = await hasManuscriptWithDoi(
         generateURLBasedOnDOI(DOI),
         true,
+        options,
       ) // TODO: check why the second argument
+      // see: https://gitlab.coko.foundation/kotahi/kotahi/-/blob/main/packages/server/server/plugins/broker.js#L117
 
       if (!manuscriptWithDOIExists) {
         result.push(item)
@@ -168,11 +174,18 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi) => {
 const generateURLBasedOnDOI = DOI => `https://doi.org/${DOI}`
 
 const shouldCreateManuscript = async step => {
-  const { assertions } = step
+  const { assertions, actions } = step
 
   const hasHappenedAssertion = !!getHappenedStepAssertions(assertions)
 
-  return hasHappenedAssertion
+  const stepAssertions = getStepAssertionByStatus(
+    assertions,
+    ASSERTION_STATUS_UNDER_REVIEW,
+  )
+
+  const hasActionOutputPreprint = hasActionOutput(actions, OUTPUT_TYPE_PREPRINT)
+
+  return hasHappenedAssertion && stepAssertions && hasActionOutputPreprint
 }
 
 const shouldExtractReviewsAndDecision = async step => {
@@ -180,7 +193,17 @@ const shouldExtractReviewsAndDecision = async step => {
 
   const hasHappenedAssertion = !!getHappenedStepAssertions(assertions)
 
-  return hasHappenedAssertion
+  const peerReviewedAssertion = getStepAssertionByStatus(
+    assertions,
+    ASSERTION_STATUS_PEER_REVIEWED,
+  )
+
+  const revisedAssertion = getStepAssertionByStatus(
+    assertions,
+    ASSERTION_STATUS_REVISED,
+  )
+
+  return hasHappenedAssertion && (peerReviewedAssertion || revisedAssertion)
 }
 
 const getSubmissionFormTitleType = async submissionFormChildren => {
