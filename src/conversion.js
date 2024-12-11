@@ -91,6 +91,7 @@ const extractReviewsAndDecision = async (
                 comment: parsedReviewContent,
               },
               isDecision: output.type === OUTPUT_TYPE_EVALUATION_SUMMARY,
+              isImported: true,
             })
           }
         }),
