@@ -23,7 +23,9 @@ const validateDataBasedOnSchema = data => {
   const isValidData = ajv.validate(schema, data)
 
   if (!isValidData) {
-    throw new Error(ajv.errors)
+    throw new Error(
+      `${PLUGIN_TAG} schema validation failed: ${ajv.errorsText(ajv.errors)}`,
+    )
   }
 
   return isValidData
@@ -66,6 +68,8 @@ const getDOIfromFirstStepInputs = (docmap, logger) => {
     logger.error(
       `${PLUGIN_TAG} output of type ${OUTPUT_TYPE_PREPRINT} not found in first step`,
     )
+
+	return null
   }
 
   return input.doi
@@ -80,6 +84,8 @@ const getDOIfromStepInputs = (step, logger) => {
     logger.error(
       `${PLUGIN_TAG} output of type ${OUTPUT_TYPE_PREPRINT} not found in this step`,
     )
+
+	return null
   }
 
   return input.doi
@@ -116,7 +122,7 @@ const getDocmapIdentifier = step => {
   return foundIdentifier
 }
 
-const docmapsCleaner = async (docmaps, hasManuscriptWithDoi, options = {}) => {
+const docmapsCleaner = async (docmaps, hasManuscriptWithDoi, logger, options = {}) => {
   const result = []
 
   const filtered = docmaps.filter(docmap => {
@@ -153,14 +159,18 @@ const docmapsCleaner = async (docmaps, hasManuscriptWithDoi, options = {}) => {
 
   await Promise.all(
     filtered.map(async item => {
-      const DOI = getDOIfromFirstStepInputs(item)
+      const DOI = getDOIfromFirstStepInputs(item, logger)
+
+	  if (!DOI) {
+		return
+	  }
 
       const manuscriptWithDOIExists = await hasManuscriptWithDoi(
         generateURLBasedOnDOI(DOI),
         true,
         options,
       ) // TODO: check why the second argument
-      // see: https://gitlab.coko.foundation/kotahi/kotahi/-/blob/main/packages/server/server/plugins/broker.js#L117
+      // see: https://github.com/eLifePathways/Kotahi/blob/main/packages/server/services/plugins/broker.js#L117
 
       if (!manuscriptWithDOIExists) {
         result.push(item)

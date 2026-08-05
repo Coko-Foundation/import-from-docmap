@@ -40,12 +40,14 @@ const createManuscript = (
   newManuscript.isImported = true
   newManuscript.submission.$doi = generateURLBasedOnDOI(DOI)
 
-  newManuscript.submission.$sourceUri = crossrefDictionary[DOI]?.link
+  const crossrefEntry = crossrefDictionary[DOI?.toLowerCase()]
+
+  newManuscript.submission.$sourceUri = crossrefEntry?.link
 
   newManuscript.submission.$title =
     submissionFormTitleType === 'TextField'
-      ? crossrefDictionary[DOI]?.title?.replace(/<[^>]*>/g, '') || ''
-      : crossrefDictionary[DOI]?.title || ''
+      ? crossrefEntry?.title?.replace(/<[^>]*>/g, '') || ''
+      : crossrefEntry?.title || ''
   logger.info(
     `${PLUGIN_TAG} creating manuscript with DOI ${DOI} and identifier ${identifier}`,
   )
@@ -111,6 +113,10 @@ const processStep = async (
 ) => {
   const DOI = getDOIfromStepInputs(currentStep, logger)
   const identifier = getDocmapIdentifier(currentStep)
+
+  if (!DOI) {
+	return
+  }
 
   const shouldCreateManuscriptOutcome = await shouldCreateManuscript(
     currentStep,
@@ -218,13 +224,20 @@ const generateCrossrefDictionary = async (docmaps, logger) => {
       crossRefs.forEach(crossref => {
         const { DOI, title, resource } = crossref
 
-        const {
-          primary: { URL },
-        } = resource
+        if (!DOI) return
 
-        res[DOI] = { title: title[0], link: URL }
+        res[DOI.toLowerCase()] = {
+          title: title?.[0] || '',
+          link: resource?.primary?.URL || '',
+        }
       })
     }),
+  )
+
+  logger.info(
+    `${PLUGIN_TAG} Crossref dictionary built: ${
+      Object.keys(res).length
+    } entries for ${filterArguments.length} requested DOIs`,
   )
 
   return res
@@ -254,6 +267,7 @@ const processDocmaps = async (
   const docmapsCleanFromDraftsAndAlreadyImported = await docmapsCleaner(
     docmaps,
     hasManuscriptWithDoi,
+	logger,
     options,
   )
 

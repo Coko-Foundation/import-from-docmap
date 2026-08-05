@@ -7,6 +7,13 @@ const {
 
 const { validateDataBasedOnSchema } = require('./helpers')
 
+const sleep = delay =>
+  new Promise(resolve => {
+    setTimeout(resolve, delay)
+  })
+
+const CROSSREF_MAX_RETRIES = 5
+
 const makeAuthenticatedCallToDataHub = async URL => {
   try {
     if (!URL) {
@@ -72,7 +79,7 @@ const makeAuthenticatedCallToDataHub = async URL => {
   }
 }
 
-const getInfoFromCrossrefInBulk = async (dois, logger) => {
+const getInfoFromCrossrefInBulk = async (dois, logger, retryCount = 0) => {
   const crossrefURL =
     config.has('import-from-docmaps.crossrefURL') &&
     config.get('import-from-docmaps.crossrefURL')
@@ -94,6 +101,8 @@ const getInfoFromCrossrefInBulk = async (dois, logger) => {
       logger.error(
         `${PLUGIN_TAG} request to ${crossrefURL} returned without any data`,
       )
+
+	  return []
     }
 
     const {
@@ -103,38 +112,55 @@ const getInfoFromCrossrefInBulk = async (dois, logger) => {
     return items
   } catch (e) {
     const { response } = e
+    const status = response?.status
 
-    if (!response) {
-      logger.error(`${PLUGIN_TAG} ${e.message}`)
-    } else {
-      const { status } = response
+    // Transient failures: rate limits, server errors, and network errors
+    // (no response). Retry these with backoff; the rest fail immediately.
+    const isRetryable = !response || status === 429 || status >= 500
 
-      if (status === 401) {
-        logger.error(
-          `${PLUGIN_TAG} unauthorized resource requested to ${crossrefURL} for DOIs ${dois}.`,
-        )
-      }
+    if (isRetryable && retryCount < CROSSREF_MAX_RETRIES) {
+      // Crossref may send Retry-After (seconds); otherwise back off exponentially.
+      const retryAfterSeconds = Number(response?.headers?.['retry-after'])
 
-      if (status === 404) {
-        logger.error(
-          `${PLUGIN_TAG} DOIs ${dois} requested from ${crossrefURL} not found.`,
-        )
-      }
+      const backoff =
+        Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+          ? retryAfterSeconds * 1000
+          : 2 ** retryCount * 1000
 
-      if (status === 429) {
-        logger.error(
-          `${PLUGIN_TAG} call to Crossref's API returned too many requests`,
-        )
-      }
+      logger.info(
+        `${PLUGIN_TAG} Crossref request failed (${
+          status ?? e.message ?? 'network error'
+        }); retrying in ${backoff}ms (attempt ${
+          retryCount + 1
+        }/${CROSSREF_MAX_RETRIES})`,
+      )
 
-      if (status >= 500) {
-        logger.error(
-          `${PLUGIN_TAG} request to ${crossrefURL} failed as server is unreachable.`,
-        )
-      }
+      await sleep(backoff)
+
+      return getInfoFromCrossrefInBulk(dois, logger, retryCount + 1)
     }
 
-    return {}
+    if (!response) {
+      logger.error(`${PLUGIN_TAG} ${e.message ?? e}`)
+    } else if (status === 401) {
+      logger.error(
+        `${PLUGIN_TAG} unauthorized resource requested to ${crossrefURL} for DOIs ${dois}.`,
+      )
+    } else if (status === 404) {
+      logger.error(
+        `${PLUGIN_TAG} DOIs ${dois} requested from ${crossrefURL} not found.`,
+      )
+    } else if (status === 429) {
+      logger.error(
+        `${PLUGIN_TAG} call to Crossref's API returned too many requests; giving up after ${CROSSREF_MAX_RETRIES} retries`,
+      )
+    } else if (status >= 500) {
+      logger.error(
+        `${PLUGIN_TAG} request to ${crossrefURL} failed as server is unreachable after ${CROSSREF_MAX_RETRIES} retries`,
+      )
+    }
+
+    return []
   }
 }
 
@@ -160,7 +186,7 @@ const getDocMapsFromDataHub = async logger => {
 
 const scrapeDataFromURL = async (url, logger) => {
   try {
-    return makeAuthenticatedCallToDataHub(url, logger)
+    return await makeAuthenticatedCallToDataHub(url, logger)
   } catch (e) {
     logger.error(`${PLUGIN_TAG} ${e.message}`)
     return ''
